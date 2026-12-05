@@ -92,7 +92,10 @@ export default function RecordDialog({
     source: fieldText(initialRecord?.source, "Simulated monitor"),
     dedupKey: fieldText(initialRecord?.dedupKey),
     tier: fieldText(initialRecord?.tier, "2"),
-    status: fieldText(initialRecord?.status, "healthy"),
+    status: fieldText(
+      initialRecord?.status,
+      kind === "postmortem" ? "draft" : kind === "maintenance" ? "scheduled" : "healthy",
+    ),
     escalationPolicyId: fieldText(initialRecord?.escalationPolicyId),
     tags: Array.isArray(initialRecord?.tags) ? initialRecord.tags.join(", ") : "",
     timezone: fieldText(initialRecord?.timezone, "America/Los_Angeles"),

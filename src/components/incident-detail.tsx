@@ -120,6 +120,7 @@ export default function IncidentDetail({
               <div><span>Service</span><strong><span className="service-glyph">{incident.serviceName.slice(0, 1)}</span>{incident.serviceName}</strong></div>
               <div><span>Assigned to</span><div className="assign-controls"><select aria-label="Assign responder" value={selectedResponder} disabled={busy || isResolved} onChange={(event) => setSelectedResponder(event.target.value)}><option value="">Unassigned</option>{responders.map((responder) => <option value={responder.email} key={responder.email}>{responder.name} · {responder.team}</option>)}</select><button className="assign-button" type="button" disabled={busy || isResolved || !assignedResponder} aria-label="Save assignee" onClick={() => assignedResponder && submit({ action: "assign", publicId: incident.publicId, assignee: assignedResponder.name, assigneeEmail: assignedResponder.email })}><UserRoundPlus size={14} /></button></div></div>
               <div><span>Created</span><strong>{formatTime(incident.startedAt)}</strong></div>
+              <div><span>Escalation level</span><strong>Level {incident.escalationLevel ?? 1}</strong></div>
               <div><span>Alert source</span><strong>{incident.source}</strong></div>
               <div><span>Environment</span><strong><span className="environment-dot" />{incident.environment}</strong></div>
               <div><span>Alerts</span><strong><Siren size={13} /> {incident.alertCount}</strong></div>

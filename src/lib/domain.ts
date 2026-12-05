@@ -41,6 +41,7 @@ export interface IncidentRecord {
   assigneeEmail: string;
   source: string;
   environment: string;
+  escalationLevel: number;
   responders: string[];
   alertCount: number;
   startedAt: string;

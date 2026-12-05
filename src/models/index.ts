@@ -42,6 +42,7 @@ const incidentSchema = new Schema(
     assigneeEmail: { type: String, default: "" },
     source: { type: String, default: "Manual" },
     environment: { type: String, default: "Production" },
+    escalationLevel: { type: Number, min: 1, max: 10, default: 1 },
     responders: { type: [String], default: [] },
     alertCount: { type: Number, default: 1 },
     startedAt: { type: Date, default: Date.now },

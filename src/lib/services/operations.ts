@@ -392,6 +392,51 @@ export async function deleteResource(resource: Resource, id: string) {
   return { deleted: true, id };
 }
 
+type ScheduleForRouting = {
+  weeklyCoverage: { day: number; participantEmail: string }[];
+  participants: { name: string; email: string }[];
+};
+type PolicyForRouting = {
+  repeatCount: number;
+  rules: {
+    level: number;
+    delayMinutes: number;
+    targetType: "user" | "schedule" | "team";
+    target: string;
+    notify: string;
+  }[];
+};
+
+async function resolveEscalationResponder(
+  targetType: "user" | "schedule" | "team",
+  target: string,
+) {
+  if (targetType === "user") {
+    return Responder.findOne({ name: target }).lean();
+  }
+  if (targetType === "schedule") {
+    const schedule = (await OnCallSchedule.findOne({ name: target }).lean()) as
+      | ScheduleForRouting
+      | null;
+    if (!schedule) return null;
+    const coverage = schedule.weeklyCoverage.find(
+      (shift) => shift.day === new Date().getDay(),
+    );
+    if (!coverage) return null;
+    return (
+      schedule.participants.find(
+        (participant) => participant.email === coverage.participantEmail,
+      ) ?? null
+    );
+  }
+  return Responder.findOne({
+    team: target,
+    availability: { $in: ["on-call", "available"] },
+  })
+    .sort({ availability: 1, name: 1 })
+    .lean();
+}
+
 export async function performIncidentAction(input: unknown) {
   const action = incidentActionSchema.parse(input);
   const incident = await Incident.findOne({ publicId: action.publicId });
@@ -421,7 +466,48 @@ export async function performIncidentAction(input: unknown) {
       if (incident.status === "resolved") {
         throw new OperationError("Reopen the incident before escalating it.", 409);
       }
-      await addActivity(incident, "escalated", action.actor, `Escalation simulated to ${action.target}.`);
+      {
+        const service = await Service.findOne({ slug: incident.serviceId }).lean();
+        const policy = service?.escalationPolicyId
+          ? ((await EscalationPolicy.findOne({ policyId: service.escalationPolicyId }).lean()) as
+              | PolicyForRouting
+              | null)
+          : null;
+        const steps = policy?.rules.slice().sort((left, right) => left.level - right.level) ?? [];
+        const currentLevel = incident.escalationLevel ?? 1;
+        let nextStep = steps.find((step) => step.level > currentLevel);
+        if (!nextStep && policy && policy.repeatCount > 0) nextStep = steps[0];
+        if (policy && steps.length > 0 && !nextStep) {
+          throw new OperationError("This escalation policy has no remaining steps.", 409);
+        }
+        incident.escalationLevel = nextStep?.level ?? Math.min(currentLevel + 1, 10);
+        let targetName = action.target;
+        let notify = "simulated only";
+        let delay = 0;
+        if (nextStep) {
+          targetName = nextStep.target;
+          notify = nextStep.notify;
+          delay = nextStep.delayMinutes;
+          const responder = await resolveEscalationResponder(
+            nextStep.targetType,
+            nextStep.target,
+          );
+          if (responder && "email" in responder && "name" in responder) {
+            targetName = responder.name;
+            incident.assignee = responder.name;
+            incident.assigneeEmail = responder.email;
+            incident.responders = [...new Set([...incident.responders, responder.name])];
+          }
+        }
+        await incident.save();
+        const delayText = delay > 0 ? ` · configured delay ${delay} min` : "";
+        await addActivity(
+          incident,
+          "escalated",
+          action.actor,
+          `Escalated to ${targetName} at policy level ${incident.escalationLevel}${delayText}. Notifications (${notify}) are simulated only.`,
+        );
+      }
       break;
     case "resolve":
       if (incident.status === "resolved") {

@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { connectToDatabase } from "@/lib/db";
 import {
-  createPostmortemForIncident,
   createResource,
   deleteResource,
   getResourceDetail,
@@ -62,10 +61,7 @@ async function createResourceRoute(context: RouteContext, request: Request) {
     const resource = resourceNameSchema.parse(rawResource);
     await connectToDatabase();
     const input = await request.json();
-    const data =
-      resource === "incidents" && "postmortem" in input
-        ? await createPostmortemForIncident(input.postmortem)
-        : await createResource(resource, input);
+    const data = await createResource(resource, input);
     return Response.json(data, { status: 201 });
   } catch (error) {
     return errorResponse(error);
@@ -112,7 +108,18 @@ async function removeResource(context: RouteContext, request: Request) {
   }
 }
 
-export const GET = getResource;
-export const POST = createResourceRoute;
-export const PATCH = updateResourceRoute;
-export const DELETE = removeResource;
+export function GET(request: Request, context: RouteContext) {
+  return getResource(context, request);
+}
+
+export function POST(request: Request, context: RouteContext) {
+  return createResourceRoute(context, request);
+}
+
+export function PATCH(request: Request, context: RouteContext) {
+  return updateResourceRoute(context, request);
+}
+
+export function DELETE(request: Request, context: RouteContext) {
+  return removeResource(context, request);
+}

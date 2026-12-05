@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import type { z } from "zod";
 import {
   ActivityLog,
   Alert,
@@ -19,7 +18,6 @@ import {
   policyInputSchema,
   postmortemInputSchema,
   postmortemUpdateSchema,
-  resourceInputSchemas,
   scheduleInputSchema,
   serviceInputSchema,
   simulatedAlertSchema,
@@ -82,7 +80,7 @@ export async function listResource(resource: Resource, query: Query) {
   const limit = Math.min(200, Math.max(1, Number(query.get("limit")) || 100));
   switch (resource) {
     case "incidents":
-      return Incident.find(filter as never).sort({ createdAt: -1 }).limit(limit).lean();
+      return Incident.find(filter as never).sort({ startedAt: -1 }).limit(limit).lean();
     case "services":
       return Service.find(filter as never).sort({ name: 1 }).limit(limit).lean();
     case "alerts":
@@ -128,12 +126,11 @@ export async function getResourceDetail(resource: Resource, id: string) {
 
 export async function getAnalytics() {
   const sevenDaysAgo = new Date(Date.now() - 7 * 86_400_000);
-  const [allIncidents, recentIncidents, serviceCount, activeServices] =
+  const [allIncidents, recentIncidents, serviceCount] =
     await Promise.all([
-      Incident.find({}, { status: 1, urgency: 1, createdAt: 1, acknowledgedAt: 1, resolvedAt: 1 }).lean(),
-      Incident.find({ createdAt: { $gte: sevenDaysAgo } }, { createdAt: 1 }).lean(),
+      Incident.find({}, { status: 1, serviceId: 1, startedAt: 1, acknowledgedAt: 1, resolvedAt: 1 }).lean(),
+      Incident.find({ startedAt: { $gte: sevenDaysAgo } }, { startedAt: 1 }).lean(),
       Service.countDocuments(),
-      Service.countDocuments({ status: { $in: ["degraded", "maintenance"] } }),
     ]);
   const active = allIncidents.filter((incident) => incident.status !== "resolved");
   const resolved = allIncidents.filter((incident) => incident.status === "resolved");
@@ -143,7 +140,7 @@ export async function getAnalytics() {
         (total, incident) =>
           total +
           new Date(incident.acknowledgedAt!).getTime() -
-          new Date(incident.createdAt).getTime(),
+          new Date(incident.startedAt).getTime(),
         0,
       ) / acknowledged.length
     : 0;
@@ -154,7 +151,7 @@ export async function getAnalytics() {
       date: key,
       label: date.toLocaleDateString("en-US", { weekday: "short" }),
       count: recentIncidents.filter(
-        (incident) => new Date(incident.createdAt).toISOString().slice(0, 10) === key,
+        (incident) => new Date(incident.startedAt).toISOString().slice(0, 10) === key,
       ).length,
     };
   });
@@ -165,11 +162,12 @@ export async function getAnalytics() {
       acknowledged: active.filter((incident) => incident.status === "acknowledged").length,
       resolvedToday: resolved.filter(
         (incident) =>
-          new Date(incident.resolvedAt ?? incident.createdAt).toDateString() ===
+          incident.resolvedAt &&
+          new Date(incident.resolvedAt).toDateString() ===
           new Date().toDateString(),
       ).length,
       serviceCount,
-      impactedServices: activeServices,
+      impactedServices: new Set(active.map((incident) => incident.serviceId)).size,
       meanAcknowledgementMs,
       totalResolved: resolved.length,
     },
@@ -484,27 +482,3 @@ export async function performAlertAction(input: unknown) {
   });
 }
 
-export async function createPostmortemForIncident(input: {
-  incidentNumber: string;
-  title?: string;
-}) {
-  const incident = await Incident.findOne({ publicId: input.incidentNumber }).lean();
-  if (!incident) throw new OperationError("Incident not found.", 404);
-  const seed = {
-    incidentNumber: input.incidentNumber,
-    title: input.title || incident.title,
-    status: "draft" as const,
-    detection: "",
-    impact: "",
-    rootCause: "",
-    timeline: [],
-    actionItems: [],
-  };
-  return createResource("postmortems", seed);
-}
-
-export function getResourceInputSchema(resource: Resource) {
-  return resourceInputSchemas[resource as keyof typeof resourceInputSchemas];
-}
-
-export type ServiceInput = z.infer<typeof serviceInputSchema>;

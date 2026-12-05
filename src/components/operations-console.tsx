@@ -255,7 +255,16 @@ export default function OperationsConsole() {
     target?: string;
     message?: string;
   }) {
-    await send("incidents", "PATCH", action);
+    const result = await send("incidents", "PATCH", action);
+    if (
+      result &&
+      typeof result === "object" &&
+      "incident" in result &&
+      "timeline" in result
+    ) {
+      const updated = result as { incident: IncidentRecord; timeline: LogRecord[] };
+      setIncidentDetail({ record: updated.incident, timeline: updated.timeline });
+    }
     const labels: Record<string, string> = {
       acknowledge: "Incident acknowledged.",
       assign: "Responder assigned.",

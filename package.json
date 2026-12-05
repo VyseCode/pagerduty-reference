@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit",
     "seed": "tsx scripts/seed.ts",
     "test": "tsx --test src/lib/*.test.ts",
-    "test:e2e": "playwright test"
+    "test:e2e": "tsx scripts/browser-smoke.ts"
   },
   "dependencies": {
     "lucide-react": "^0.577.0",
